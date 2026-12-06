@@ -119,7 +119,7 @@ I own the copyright to this code. It was built for Skeninge VVS AB and is also p
 
 ### Skeninge VVS AB
 
-Skeninge VVS AB has received a copy of the code and a permanent, non-exclusive right to use it in its own business. This includes the right to:
+Skeninge VVS AB has a permanent, non-exclusive right to use the code in its own business. This includes the right to:
 
 - run the app for its own business, on its own accounts and domain
 - change and develop the code for its own use – itself, or by hiring someone else to do it
