@@ -2,7 +2,14 @@
 
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
-import { antalSchema, balansdagSchema } from "./inventering";
+import { z } from "zod";
+import {
+  antalKrockar,
+  antalSchema,
+  balansdagSchema,
+  lagervarde,
+  type VisatVarde,
+} from "./inventering";
 import {
   lagerArtikelSchema,
   lagerArtikelTillDb,
@@ -33,8 +40,21 @@ const ARTIKEL_SAKNAS = "Artikeln hittades inte";
 
 type Last = { id: string; companyId: string; rattarId: string | null };
 
-/** Ett fel som ska visas för användaren och som ångrar hela transaktionen. */
-class Stopp extends Error {}
+/**
+ * Ett fel som ska visas för användaren och som ångrar hela transaktionen.
+ * `ritaOm` när sidan visar något gammalt, så att användaren ser hur det är nu.
+ */
+class Stopp extends Error {
+  constructor(
+    meddelande: string,
+    readonly ritaOm = false,
+  ) {
+    super(meddelande);
+  }
+}
+
+const ritaOmInventeringen = () =>
+  revalidatePath("/mina-sidor/lager/inventering", "layout");
 
 /** Låser en pågående inventering, kör fn i samma transaktion och ritar om. */
 async function iPagaende<T>(
@@ -72,15 +92,18 @@ async function iPagaende<T>(
       );
       return { stopp: null, data };
     } catch (err) {
-      if (err instanceof Stopp) return { stopp: err.message };
+      if (err instanceof Stopp) return { stopp: err };
       throw err;
     }
   });
   if (!sparat.ok) return sparat;
-  if (sparat.data.stopp !== null)
-    return { ok: false, error: sparat.data.stopp };
+  const { stopp } = sparat.data;
+  if (stopp !== null) {
+    if (stopp.ritaOm) ritaOmInventeringen();
+    return { ok: false, error: stopp.message };
+  }
 
-  if (ritaOm) revalidatePath("/mina-sidor/lager/inventering", "layout");
+  if (ritaOm) ritaOmInventeringen();
   return { ok: true, data: sparat.data.data };
 }
 
@@ -114,8 +137,36 @@ async function skapaEnda(
   if (!utfall.ok) return utfall;
   if ("stopp" in utfall.data) return { ok: false, error: utfall.data.stopp };
 
-  revalidatePath("/mina-sidor/lager/inventering", "layout");
+  ritaOmInventeringen();
   return { ok: true, id: utfall.data.id };
+}
+
+/**
+ * Stoppar en andra inventering för samma balansdag. Två som båda ser ut att
+ * gälla går inte att reda ut för revisorn, och en avslutad går aldrig att ta
+ * bort. `rattarId` är den som rättas: den får ha samma balansdag.
+ */
+async function stoppaOmDagenArKlar(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  datum: string,
+  rattarId: string | null = null,
+) {
+  const klar = await tx.inventering.findFirst({
+    where: {
+      companyId,
+      datum: new Date(datum),
+      avslutad: { not: null },
+      ...(rattarId && { id: { not: rattarId } }),
+      // En som är ersatt av en avslutad rättning gäller inte längre
+      OR: [{ rattadAv: { is: null } }, { rattadAv: { avslutad: null } }],
+    },
+    select: { id: true },
+  });
+  if (klar)
+    throw new Stopp(
+      `Det finns redan en avslutad inventering för ${datum}. Öppna den och välj Rätta.`,
+    );
 }
 
 export async function startaInventering(datum: string) {
@@ -133,6 +184,7 @@ export async function startaInventering(datum: string) {
       select: { id: true },
     });
     if (pagar) return pagar;
+    await stoppaOmDagenArKlar(tx, companyId, parsed.data);
     return tx.inventering.create({
       data: { companyId, datum: new Date(parsed.data) },
       select: { id: true },
@@ -200,6 +252,7 @@ export async function andraBalansdag(inventeringId: string, datum: string) {
     inventeringId,
     "Kunde inte ändra datumet. Försök igen.",
     async (tx, inv) => {
+      await stoppaOmDagenArKlar(tx, inv.companyId, parsed.data, inv.rattarId);
       await tx.inventering.update({
         where: { id: inv.id },
         data: { datum: new Date(parsed.data) },
@@ -230,7 +283,7 @@ async function uppgifterTillRad(
     where: { id: artikelId, companyId: inv.companyId },
     select: ARTIKEL_TILL_RAD,
   });
-  if (!a) throw new Stopp(ARTIKEL_SAKNAS);
+  if (!a) throw new Stopp(ARTIKEL_SAKNAS, true);
   if (!inv.rattarId) return a;
   const gammal = await tx.inventeringRad.findFirst({
     where: { artikelId, inventeringId: inv.rattarId },
@@ -239,11 +292,20 @@ async function uppgifterTillRad(
   return gammal ?? a;
 }
 
-/** Sparar vad som räknats. null = ta bort räkningen, inte 0. */
+const kandaSchema = z.array(antalSchema.nullable()).max(50);
+
+/**
+ * Sparar vad som räknats. null = ta bort räkningen, inte 0.
+ *
+ * Har artikeln räknats om på en annan enhet sparas inget, och svaret är
+ * `krock` med det antal som står där nu. Ett gammalt antal från en telefon
+ * utan täckning får inte tyst skriva över ett nyare.
+ */
 export async function sparaAntal(
   inventeringId: string,
   artikelId: string,
   antal: number | null,
+  kanda: (number | null)[],
 ) {
   const artikel = idSchema.safeParse(artikelId);
   if (!artikel.success) return { ok: false as const, error: ARTIKEL_SAKNAS };
@@ -251,25 +313,37 @@ export async function sparaAntal(
   if (!parsed.success)
     return { ok: false as const, error: forstaFel(parsed.error) };
   const varde = parsed.data;
+  const enhetensVarden = kandaSchema.safeParse(kanda);
+  if (!enhetensVarden.success)
+    return { ok: false as const, error: "Ladda om sidan och försök igen" };
 
-  return iPagaende(
+  return iPagaende<{ krock: { antal: number | null } | null }>(
     inventeringId,
     "Kunde inte spara antalet. Försök igen.",
     async (tx, inv) => {
+      const raden = {
+        inventeringId_artikelId: {
+          inventeringId: inv.id,
+          artikelId: artikel.data,
+        },
+      };
+      const nu = await tx.inventeringRad.findUnique({
+        where: raden,
+        select: { antal: true },
+      });
+      const nuvarande = nu?.antal ?? null;
+      if (antalKrockar(nuvarande, varde, enhetensVarden.data))
+        return { krock: { antal: nuvarande } };
+
       if (varde === null) {
         await tx.inventeringRad.deleteMany({
           where: { inventeringId: inv.id, artikelId: artikel.data },
         });
-        return;
+        return { krock: null };
       }
       const uppgifter = await uppgifterTillRad(tx, inv, artikel.data);
       await tx.inventeringRad.upsert({
-        where: {
-          inventeringId_artikelId: {
-            inventeringId: inv.id,
-            artikelId: artikel.data,
-          },
-        },
+        where: raden,
         create: {
           ...uppgifter,
           inventeringId: inv.id,
@@ -279,16 +353,29 @@ export async function sparaAntal(
         // Bara antalet: i en rättning ska radens pris vara kvar
         update: { antal: varde },
       });
+      return { krock: null };
     },
   );
 }
 
-/** Lägger in en artikel som inte finns i lagret än, och räknar den direkt. */
+const nyttIdSchema = z.string().regex(/^[0-9a-f]{32}$/);
+
+/**
+ * Lägger in en artikel som inte finns i lagret än, och räknar den direkt.
+ *
+ * Formuläret väljer artikelns id. Försvinner täckningen innan svaret kommer
+ * fram trycker användaren på Spara igen, och då uppdateras artikeln som redan
+ * sparades i stället för att den läggs in och räknas två gånger.
+ */
 export async function raknaNyArtikel(
   inventeringId: string,
+  nyttId: string,
   input: LagerArtikelInput,
   antal: number,
 ) {
+  const id = nyttIdSchema.safeParse(nyttId);
+  if (!id.success)
+    return { ok: false as const, error: "Ladda om sidan och försök igen" };
   const artikel = lagerArtikelSchema.safeParse(input);
   if (!artikel.success)
     return { ok: false as const, error: forstaFel(artikel.error) };
@@ -301,17 +388,28 @@ export async function raknaNyArtikel(
     "Kunde inte spara artikeln. Försök igen.",
     async (tx, inv) => {
       const falt = lagerArtikelTillDb(artikel.data);
-      const ny = await tx.lagerArtikel.create({
-        data: { ...falt, companyId: inv.companyId },
-        select: { id: true },
+      const rad = { ...falt, antal: parsed.data };
+      // Bara en artikel som redan är räknad här, alltså av ett tidigare försök
+      const { count } = await tx.lagerArtikel.updateMany({
+        where: {
+          id: id.data,
+          companyId: inv.companyId,
+          rader: { some: { inventeringId: inv.id } },
+        },
+        data: falt,
+      });
+      if (count > 0) {
+        await tx.inventeringRad.updateMany({
+          where: { inventeringId: inv.id, artikelId: id.data },
+          data: rad,
+        });
+        return;
+      }
+      await tx.lagerArtikel.create({
+        data: { ...falt, id: id.data, companyId: inv.companyId },
       });
       await tx.inventeringRad.create({
-        data: {
-          ...falt,
-          inventeringId: inv.id,
-          artikelId: ny.id,
-          antal: parsed.data,
-        },
+        data: { ...rad, inventeringId: inv.id, artikelId: id.data },
       });
     },
   );
@@ -351,8 +449,9 @@ export async function sattRestenTillNoll(inventeringId: string) {
 }
 
 /**
- * Byter radens pris mot det som står i lagret nu. Bara i en rättning – annars
- * hämtas priserna ändå när inventeringen avslutas.
+ * Byter radens pris mot det som står i lagret nu. Enheten följer med: 94,50 kr
+ * per meter får inte hamna på en rad i styck. Bara i en rättning – annars
+ * hämtas uppgifterna ändå när inventeringen avslutas.
  */
 export async function anvandLagretsPris(
   inventeringId: string,
@@ -368,19 +467,35 @@ export async function anvandLagretsPris(
       if (!inv.rattarId) throw new Stopp("Priset ändras i lagret");
       const a = await tx.lagerArtikel.findFirst({
         where: { id: artikel.data, companyId: inv.companyId },
-        select: { inkopsprisOre: true },
+        select: { inkopsprisOre: true, enhet: true },
       });
-      if (!a) throw new Stopp(ARTIKEL_SAKNAS);
+      if (!a) throw new Stopp(ARTIKEL_SAKNAS, true);
       await tx.inventeringRad.updateMany({
         where: { inventeringId: inv.id, artikelId: artikel.data },
-        data: { inkopsprisOre: a.inkopsprisOre },
+        data: a,
       });
     },
   );
 }
 
-/** Låser inventeringen för gott. Alla artiklar måste vara räknade. */
-export async function avslutaInventering(inventeringId: string) {
+const visatSchema = z.object({
+  antalRader: z.int().min(0),
+  anskaffningOre: z.number().min(0),
+});
+
+/**
+ * Låser inventeringen för gott. Alla artiklar måste vara räknade, och det som
+ * låses måste vara det värde som användaren såg (`visat`). Annars kan ett
+ * antal eller pris som ändrats på en annan enhet låsas utan att synas.
+ */
+export async function avslutaInventering(
+  inventeringId: string,
+  visat: VisatVarde,
+) {
+  const sett = visatSchema.safeParse(visat);
+  if (!sett.success)
+    return { ok: false as const, error: "Ladda om sidan och försök igen" };
+
   return iPagaende(
     inventeringId,
     "Kunde inte avsluta inventeringen. Försök igen.",
@@ -391,11 +506,8 @@ export async function avslutaInventering(inventeringId: string) {
           kvar === 1
             ? "1 artikel är inte räknad än"
             : `${kvar} artiklar är inte räknade än`,
+          true,
         );
-      const rader = await tx.inventeringRad.count({
-        where: { inventeringId: inv.id },
-      });
-      if (rader === 0) throw new Stopp("Inget är räknat än");
 
       // Ett pris eller namn kan ha rättats i lagret under räkningen. I en
       // rättning är det de gamla uppgifterna som gäller.
@@ -410,6 +522,20 @@ export async function avslutaInventering(inventeringId: string) {
           WHERE a.id = r."artikelId" AND r."inventeringId" = ${inv.id}
         `;
       }
+      const rader = await tx.inventeringRad.findMany({
+        where: { inventeringId: inv.id },
+        select: { antal: true, inkopsprisOre: true },
+      });
+      if (rader.length === 0) throw new Stopp("Inget är räknat än");
+      if (
+        rader.length !== sett.data.antalRader ||
+        lagervarde(rader).anskaffningOre !== sett.data.anskaffningOre
+      )
+        throw new Stopp(
+          "Något har ändrats på en annan enhet. Kontrollera lagervärdet och avsluta igen.",
+          true,
+        );
+
       await tx.inventering.update({
         where: { id: inv.id },
         data: { avslutad: new Date() },

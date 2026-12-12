@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  antalKrockar,
   antalSchema,
   antalTillText,
   balansdagSchema,
@@ -101,6 +102,29 @@ describe("vilken rättning som gäller", () => {
     const alla = [A, B, { ...C, avslutad: null }];
     expect(rattningAv("A", alla)).toEqual({ id: "B", avslutad: true });
     expect(rattningAv("B", alla)).toEqual({ id: "C", avslutad: false });
+  });
+});
+
+describe("samma artikel räknad på två enheter", () => {
+  it("telefonens gamla 5 får inte skriva över datorns nyare 7", () => {
+    // Telefonen visade "inte räknad" när 5 skrevs in
+    expect(antalKrockar(7, 5, [null])).toBe(true);
+  });
+
+  it("står det gamla värdet kvar går det bra att spara", () => {
+    expect(antalKrockar(null, 5, [null])).toBe(false);
+    expect(antalKrockar(5, 7, [5])).toBe(false);
+  });
+
+  it("kom svaret aldrig fram är det egna antalet ingen krock", () => {
+    // 5 skickades och sparades utan svar, sedan ändrades det till 8
+    expect(antalKrockar(5, 5, [null])).toBe(false);
+    expect(antalKrockar(5, 8, [null, 5])).toBe(false);
+  });
+
+  it("0 är ett räknat antal, inte samma sak som oräknat", () => {
+    expect(antalKrockar(0, 5, [null])).toBe(true);
+    expect(antalKrockar(null, 5, [0])).toBe(true);
   });
 });
 

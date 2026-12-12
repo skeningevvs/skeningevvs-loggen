@@ -83,8 +83,9 @@ En vanlig Next.js-app (inte monorepo), npm som pakethanterare.
   - En avslutad inventering ändras och tas aldrig bort. Den är en ögonblicksbild: raderna har egna kopior av benämning, enhet och inköpspris. En artikel som ingår i en får bara inaktiveras (`deleteLagerArtikel`).
   - Blir den fel görs en rättning (`rattaInventering`): en ny med `rattarId`, samma balansdag och **de gamla priserna** – även för en rad som töms och fylls i igen. Balansdagen och ett pris byts bara när användaren väljer det (datumfältet, knappen "Använd"). Alla artiklar i den gamla ska räknas, också de som har inaktiverats. Den gamla är ersatt först när rättningen är avslutad.
   - Lagervärdet räknas bara med `lagervarde` i `lib/inventering.ts`. 97 % (`SCHABLON_PROCENT`) räknas på summan, inte per rad. Båda värdena visas på inventeringen, utskriften och i CSV-filen – revisorn väljer.
-  - Högst en inventering pågår åt gången. `datum` är balansdagen, `avslutad` när den låstes.
+  - Högst en inventering pågår åt gången, och en balansdag har högst en avslutad som gäller (`stoppaOmDagenArKlar`). `datum` är balansdagen, `avslutad` när den låstes.
   - Antal som inte gått fram till servern ligger i `localStorage` (`use-sparning.ts`) och skickas igen. Inventeringen går inte att avsluta så länge något är osparat på enheten.
+  - Två enheter kan räkna samtidigt. `sparaAntal` får med de värden enheten känner till (`kanda`) och sparar inget om någon annan har räknat om artikeln (`antalKrockar`) – användaren väljer. `avslutaInventering` får med värdet som visades och stannar om det inte är det som skulle låsas.
 - **Server actions** (`"use server"`) ska alltid:
   1. kräva inloggning (`requireCompany` / `requireExistingCompany` / `requireSession`),
   2. validera indata med zod **på servern** – klientens validering räknas inte,

@@ -76,7 +76,7 @@ export default function JobList({ jobs, onEdit, onDelete }: Props) {
               {/* Överst: kund och jobb till vänster, siffrorna till höger */}
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 space-y-1">
-                  <div className="truncate text-lg font-bold text-blue-700">
+                  <div className="truncate text-lg font-bold text-primary">
                     {customerDisplayName || "Jobb utan kundnamn"}
                   </div>
                   {beskrivning && (

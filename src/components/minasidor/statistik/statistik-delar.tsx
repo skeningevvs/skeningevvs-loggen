@@ -69,25 +69,26 @@ export function Nyckeltal({
 // Jobben just nu
 // ------------------------------------------------------------
 
-// Egna färger (inte Chip-tonerna) – fem grupper som måste gå att skilja åt
+// Samma betydelse som statusfärgerna i Chip. Betalda jobb får starkare grön
+// än utförda jobb, så att de fem grupperna går att skilja åt.
 const STATUSRADER: {
   nyckel: keyof Statistik["status"];
   namn: string;
   prick: string;
 }[] = [
-  { nyckel: "ejPaborjade", namn: "Ej påbörjade", prick: "bg-gray-400" },
-  { nyckel: "pagaende", namn: "Pågående", prick: "bg-blue-600" },
+  { nyckel: "ejPaborjade", namn: "Ej påbörjade", prick: "bg-muted-foreground" },
+  { nyckel: "pagaende", namn: "Pågående", prick: "bg-info" },
   {
     nyckel: "attFakturera",
     namn: "Utförda, ej fakturerade",
-    prick: "bg-red-600",
+    prick: "bg-ok/60",
   },
   {
     nyckel: "obetalda",
     namn: "Fakturerade, ej betalda",
-    prick: "bg-orange-500",
+    prick: "bg-varning",
   },
-  { nyckel: "betalda", namn: "Betalda", prick: "bg-green-600" },
+  { nyckel: "betalda", namn: "Betalda", prick: "bg-ok" },
 ];
 
 export function JobbStatusKort({ status }: { status: Statistik["status"] }) {

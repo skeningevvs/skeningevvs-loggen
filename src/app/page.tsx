@@ -5,16 +5,16 @@ import Image from "next/image";
 export default function Home() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center bg-background">
-      <main className="flex w-full max-w-xl flex-col items-center gap-6 px-6 py-32 text-center">
+      <main className="flex w-full max-w-xl flex-col items-center gap-3 px-6 py-8 text-center sm:gap-4 sm:py-12">
         <Image
           src="/skeningevvs-faktura-logga.png"
           alt="Skeninge VVS logotyp"
           width={300}
           height={300}
-          className="h-48 w-48 object-contain"
+          className="h-24 w-24 object-contain sm:h-32 sm:w-32"
           priority
         />
-        <h1 className="text-3xl font-semibold tracking-tight text-sky-800">
+        <h1 className="text-3xl font-semibold tracking-tight text-primary">
           LOGGEN
         </h1>
 
@@ -23,7 +23,7 @@ export default function Home() {
           alt=""
           width={300}
           height={300}
-          className="h-80 w-80 object-contain"
+          className="h-40 w-40 object-contain sm:h-56 sm:w-56"
           priority
         />
 

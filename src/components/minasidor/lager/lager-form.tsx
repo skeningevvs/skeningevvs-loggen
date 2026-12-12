@@ -28,17 +28,28 @@ import {
   Field,
   FormKnappar,
   FormSection,
-  tomtBlirFel,
   tomtBlirInget,
   useScrollaTillForstaFel,
 } from "@/components/minasidor/formular";
 import AhlsellSok from "@/components/minasidor/jobb/ahlsell-sok";
 
-// Antalet finns bara när en ny artikel läggs till under en inventering. Då är
-// fältet registrerat och måste fyllas i, annars saknas det helt.
-const formSchema = lagerArtikelSchema.extend({ antal: antalSchema.optional() });
-type FormInput = z.input<typeof formSchema>;
-type FormData = z.output<typeof formSchema>;
+// Antalet finns bara när en ny artikel läggs till under en inventering, och
+// måste fyllas i då. Ett tomt fält är undefined, som standardvärdet. Annars
+// tror formuläret att något är ändrat och frågar om man vill lämna det.
+const formSchema = (raknas: boolean) =>
+  lagerArtikelSchema.extend({
+    antal: antalSchema
+      .optional()
+      .refine((n) => !raknas || n !== undefined, "Ange ett antal"),
+  });
+type FormInput = z.input<ReturnType<typeof formSchema>>;
+type FormData = z.output<ReturnType<typeof formSchema>>;
+
+/** Slumpat id, 32 tecken. randomUUID finns bara på https och localhost. */
+const nyttId = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
 
 type Props = { artikel?: LagerArtikel; inventeringId?: string };
 
@@ -62,9 +73,11 @@ function Formular({
   const tillbaka = inventeringId
     ? `/mina-sidor/lager/inventering/${encodeURIComponent(inventeringId)}`
     : "/mina-sidor/lager";
-  const raknas = inventeringId && !artikel;
+  const raknas = inventeringId !== undefined && !artikel;
   const [isPending, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
+  // Samma id varje gång formuläret skickas, se raknaNyArtikel
+  const artikelId = useRef<string>(null);
 
   const {
     register,
@@ -72,12 +85,14 @@ function Formular({
     setValue,
     formState: { errors, isDirty, submitCount },
   } = useForm<FormInput, unknown, FormData>({
-    resolver: zodResolver(formSchema),
+    resolver: zodResolver(formSchema(raknas)),
     defaultValues: {
       benamning: artikel?.benamning ?? "",
       artikelnr: artikel?.artikelnr ?? "",
       enhet: artikel?.enhet ?? "",
       inkopspris: artikel ? artikel.inkopsprisOre / 100 : undefined,
+      // Måste stå med när fältet visas: saknas det räknas formuläret som ändrat
+      ...(raknas && { antal: undefined }),
     },
   });
   useScrollaTillForstaFel(formRef, submitCount);
@@ -85,8 +100,9 @@ function Formular({
   function onSubmit({ antal, ...data }: FormData) {
     startTransition(async () => {
       if (raknas) {
+        const id = (artikelId.current ??= nyttId());
         const raknad = await anropaAction(() =>
-          raknaNyArtikel(inventeringId, data, antal ?? NaN),
+          raknaNyArtikel(inventeringId, id, data, antal ?? NaN),
         );
         if (!raknad.ok) {
           toast.error(raknad.error);
@@ -215,7 +231,7 @@ function Formular({
               <Input
                 id="antal"
                 {...decimalFalt}
-                {...register("antal", tomtBlirFel)}
+                {...register("antal", tomtBlirInget)}
                 placeholder="T.ex. 12 eller 7,5"
               />
             </Field>

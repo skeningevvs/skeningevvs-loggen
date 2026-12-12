@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useEffectEvent, useState, useTransition } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Check, Loader2, TriangleAlert } from "lucide-react";
@@ -24,6 +24,11 @@ function tolkaAntal(text: string): { antal: number | null } | { fel: string } {
     : { fel: parsed.error.issues[0].message };
 }
 
+const antalText = (antal: number | null, enhet: string) =>
+  antal === null
+    ? "Inte räknad"
+    : `${antalTillText(antal)} ${enhetText(enhet)}`;
+
 /** En artikel att räkna. Antalet sparas när man lämnar fältet. */
 export default function RaknaRad({
   inventeringId,
@@ -32,6 +37,7 @@ export default function RaknaRad({
   utkast,
   onUtkast,
   onSpara,
+  onAnvandAndra,
 }: {
   inventeringId: string;
   /** Med antalet som gäller på skärmen, även om det inte är sparat än */
@@ -41,6 +47,8 @@ export default function RaknaRad({
   utkast?: string;
   onUtkast: (text: string | null) => void;
   onSpara: (antal: number | null) => void;
+  /** Vid en krock: låt antalet från den andra enheten gälla */
+  onAnvandAndra: () => void;
 }) {
   // Bara medan man skriver. Annars visas det sparade antalet.
   const [text, setText] = useState<string | null>(utkast ?? null);
@@ -50,6 +58,10 @@ export default function RaknaRad({
   const tolkat = utkast === undefined ? null : tolkaAntal(utkast);
   const fel = tolkat && "fel" in tolkat ? tolkat.fel : null;
   const felId = `fel-${a.artikelId}`;
+  const krock = lokalt?.status === "krock";
+  const skiljerSig =
+    a.lagretsPrisOre !== a.inkopsprisOre ||
+    enhetText(a.lagretsEnhet) !== enhetText(a.enhet);
 
   function lamna() {
     if (text === null) return;
@@ -60,7 +72,19 @@ export default function RaknaRad({
     }
     onUtkast(null);
     setText(null);
-    if (nytt.antal !== a.antal) onSpara(nytt.antal);
+    // Samma antal en gång till är ett nytt försök, om det inte gick fram
+    if (nytt.antal !== a.antal || lokalt?.status === "fel") onSpara(nytt.antal);
+  }
+
+  // På iPhone behåller fältet fokus när man trycker på en länk eller ett
+  // filter. Försvinner raden då kommer ingen blur, så spara här också.
+  const vidBorttagning = useEffectEvent(lamna);
+  useEffect(() => () => vidBorttagning(), []);
+
+  function anvandAndra() {
+    setText(null);
+    onUtkast(null);
+    onAnvandAndra();
   }
 
   function anvandPris() {
@@ -96,9 +120,9 @@ export default function RaknaRad({
             </Link>
           )}
           {/* Bara i en rättning: de gamla priserna gäller om man inte byter */}
-          {a.lagretsPrisOre !== a.inkopsprisOre && a.antal !== null && (
+          {skiljerSig && a.antal !== null && (
             <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              I lagret nu {prisPerEnhet(a.lagretsPrisOre, a.enhet)}
+              I lagret nu {prisPerEnhet(a.lagretsPrisOre, a.lagretsEnhet)}
               <Button
                 type="button"
                 variant="outline"
@@ -140,7 +164,7 @@ export default function RaknaRad({
           <span className="flex w-7 flex-col text-sm text-muted-foreground">
             {/* Plats för ikonen även när den saknas, så att raden inte hoppar */}
             <span className="h-5">
-              {lokalt?.status === "fel" || fel ? (
+              {lokalt?.status === "fel" || krock || fel ? (
                 <TriangleAlert
                   className="h-5 w-5 text-varning"
                   aria-label="Inte sparat"
@@ -167,6 +191,27 @@ export default function RaknaRad({
         >
           {fel ?? lokalt?.skal ?? "Inte sparat. Skickas igen automatiskt."}
         </p>
+      )}
+      {krock && !fel && (
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-2 text-sm text-varning">
+          <span>Omräknad på en annan enhet. Vad gäller?</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            onClick={anvandAndra}
+          >
+            {antalText(lokalt.annat ?? null, a.enhet)} (andra enheten)
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            onClick={() => onSpara(a.antal)}
+          >
+            {antalText(a.antal, a.enhet)} (här)
+          </Button>
+        </div>
       )}
     </li>
   );

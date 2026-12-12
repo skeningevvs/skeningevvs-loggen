@@ -24,8 +24,15 @@ export async function GET(request: NextRequest) {
   }
 
   const varde = lagervarde(inventering.rader);
+  // En ersatt inventering får inte gå att förväxla med den som gäller
+  const ersatt = inventering.rattning?.avslutad === true;
+  const [tillagg, status] = ersatt
+    ? ["-ersatt", "Ersatt av en rättning, ska inte användas"]
+    : inventering.arRattning
+      ? ["-rattning", "Rättning, gäller"]
+      : ["", "Gäller"];
   return csvFil(
-    `inventering-${inventering.datum}.csv`,
+    `inventering-${inventering.datum}${tillagg}.csv`,
     ["Artikelnummer", "Benämning", "Antal", "Enhet", "Inköpspris", "Värde"],
     [
       ...inventering.rader.map((r) => [
@@ -45,6 +52,8 @@ export async function GET(request: NextRequest) {
         "",
         oreTillText(varde.schablonOre),
       ],
+      ["", "Balansdag", "", "", "", inventering.datum],
+      ["", "Status", "", "", "", status],
     ],
   );
 }

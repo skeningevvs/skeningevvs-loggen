@@ -25,6 +25,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { SumRow } from "@/components/minasidor/formular";
+import { glomOsparade } from "./use-sparning";
 
 const artiklarText = (n: number) => (n === 1 ? "1 artikel" : `${n} artiklar`);
 
@@ -33,12 +34,15 @@ export default function AvslutaKnapp({
   inventeringId,
   artiklar,
   osparade,
+  krockar,
   ogiltiga,
   onNollade,
 }: {
   inventeringId: string;
   artiklar: RakneRad[];
   osparade: number;
+  /** Omräknade på en annan enhet, där användaren inte har valt än */
+  krockar: number;
   ogiltiga: number;
   onNollade: () => void;
 }) {
@@ -68,12 +72,16 @@ export default function AvslutaKnapp({
   function avsluta() {
     startTransition(async () => {
       const result = await anropaAction(() =>
-        avslutaInventering(inventeringId),
+        avslutaInventering(inventeringId, {
+          antalRader: raknade.length,
+          anskaffningOre: varde.anskaffningOre,
+        }),
       );
       if (!result.ok) {
         toast.error(result.error);
         return;
       }
+      glomOsparade(inventeringId);
       toast.success("Inventeringen är avslutad");
       window.scrollTo({ top: 0 });
     });
@@ -82,9 +90,11 @@ export default function AvslutaKnapp({
   const hinder =
     ogiltiga > 0
       ? "Ett antal går inte att läsa. Rätta fältet med rött fel först."
-      : osparade > 0
-        ? "Allt är inte sparat än. Vänta tills det har skickats."
-        : null;
+      : krockar > 0
+        ? "En artikel är omräknad på en annan enhet. Välj vilket antal som gäller först."
+        : osparade > 0
+          ? "Allt är inte sparat än. Vänta tills det har skickats."
+          : null;
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

@@ -51,8 +51,9 @@ export type RakneRad = {
   antal: number | null;
   /** Priset som används när inventeringen avslutas */
   inkopsprisOre: number;
-  /** Priset i lagret nu. Skiljer sig bara i en rättning. */
+  /** Pris och enhet i lagret nu. Skiljer sig bara i en rättning. */
   lagretsPrisOre: number;
+  lagretsEnhet: string;
 };
 
 export type PagaendeInventering = {
@@ -88,6 +89,22 @@ export function rattningAv(
   if (!nasta.avslutad) return { id: nasta.id, avslutad: false };
   const senare = rattningAv(nasta.id, alla);
   return senare?.avslutad ? senare : { id: nasta.id, avslutad: true };
+}
+
+/** Det som visas innan man avslutar. Ska stämma med det som låses. */
+export type VisatVarde = { antalRader: number; anskaffningOre: number };
+
+/**
+ * Har antalet ändrats på en annan enhet? `kanda` är de värden som enheten som
+ * sparar vet kan stå i databasen: det den visade, och det den själv har
+ * skickat. Står där något annat har någon räknat om artikeln under tiden.
+ */
+export function antalKrockar(
+  nuvarande: number | null,
+  nytt: number | null,
+  kanda: (number | null)[],
+): boolean {
+  return nuvarande !== nytt && !kanda.includes(nuvarande);
 }
 
 /** Antal × inköpspris i ören, avrundat till hela ören. */

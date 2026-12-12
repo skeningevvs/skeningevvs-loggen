@@ -48,7 +48,7 @@ export function OmsattningDiagram({
       <div className="flex gap-2">
         <div
           aria-hidden
-          className="relative h-48 w-10 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground"
+          className="relative h-48 w-10 shrink-0 text-right text-xs tabular-nums text-muted-foreground"
         >
           {linjer.map((v) => (
             <span
@@ -134,7 +134,7 @@ export function OmsattningDiagram({
           <span
             key={m.manad}
             className={cn(
-              "flex-1 text-center text-[11px]",
+              "flex-1 text-center text-xs",
               period.manad === m.manad
                 ? "font-semibold text-foreground"
                 : "text-muted-foreground",

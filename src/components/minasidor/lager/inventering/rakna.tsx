@@ -25,23 +25,26 @@ export default function Rakna({
 }: {
   inventering: PagaendeInventering;
 }) {
-  const { lokala, spara, forsokIgen, glomSparade } = useSparning(
+  const { lokala, spara, anvandAndra, forsokIgen } = useSparning(
     inventering.id,
-    inventering.artiklar.map((a) => a.artikelId),
+    inventering.artiklar,
   );
   // Text som inte gick att tolka, per artikel. Stoppar avslutet.
   const [utkast, setUtkast] = useState<Record<string, string>>({});
   const [sok, setSok] = useState("");
 
   // Det som står på skärmen, även om det inte är sparat än
-  const artiklar = inventering.artiklar.map((a) =>
-    lokala[a.artikelId] ? { ...a, antal: lokala[a.artikelId].antal } : a,
-  );
+  const artiklar = inventering.artiklar.map((a) => {
+    const lokalt = lokala[a.artikelId];
+    return lokalt ? { ...a, antal: lokalt.antal } : a;
+  });
   const kvar = artiklar.filter((a) => a.antal === null);
   const raknade = artiklar.length - kvar.length;
-  const statusar = Object.values(lokala).map((l) => l.status);
+  const statusar = Object.values(lokala).map((l) => l?.status);
   const misslyckade = statusar.filter((s) => s === "fel").length;
-  const skal = Object.values(lokala).find((l) => l.skal)?.skal;
+  const krockar = statusar.filter((s) => s === "krock").length;
+  const skal = Object.values(lokala).find((l) => l?.skal)?.skal;
+  const ogiltiga = artiklar.filter((a) => a.artikelId in utkast).length;
 
   const [filter, setFilter] = useState<Filter>(kvar.length ? "kvar" : "alla");
   // Vilka som var kvar när filtret valdes. En rad ska inte försvinna i samma
@@ -66,7 +69,11 @@ export default function Rakna({
 
   const q = sok.trim();
   const traffar = artiklar.filter((a) => matcharLagerSok(a, q));
-  const visade = traffar.filter((a) => {
+  const visade = artiklar.filter((a) => {
+    // Det som stoppar avslutet syns alltid, oavsett filter och sökning
+    if (lokala[a.artikelId]?.status === "krock" || a.artikelId in utkast)
+      return true;
+    if (!matcharLagerSok(a, q)) return false;
     if (filter === "alla") return true;
     if (filter === "raknade") return a.antal !== null;
     return a.antal === null || visadeKvar.has(a.artikelId);
@@ -118,6 +125,15 @@ export default function Rakna({
               Försök nu
             </Button>
           </div>
+        </InfoRuta>
+      )}
+
+      {krockar > 0 && (
+        <InfoRuta ton="varning">
+          {krockar === 1
+            ? "1 artikel är omräknad på en annan enhet."
+            : `${krockar} artiklar är omräknade på en annan enhet.`}{" "}
+          Välj vilket antal som gäller i listan.
         </InfoRuta>
       )}
 
@@ -188,7 +204,8 @@ export default function Rakna({
                 lokalt={lokala[a.artikelId]}
                 utkast={utkast[a.artikelId]}
                 onUtkast={(text) => andraUtkast(a.artikelId, text)}
-                onSpara={(antal) => void spara(a.artikelId, antal)}
+                onSpara={(antal) => spara(a.artikelId, antal)}
+                onAnvandAndra={() => anvandAndra(a.artikelId)}
               />
             ))}
           </ul>
@@ -207,11 +224,9 @@ export default function Rakna({
             inventeringId={inventering.id}
             artiklar={artiklar}
             osparade={statusar.filter((s) => s !== "sparat").length}
-            ogiltiga={Object.keys(utkast).length}
-            onNollade={() => {
-              glomSparade();
-              setVisadeKvar(new Set());
-            }}
+            krockar={krockar}
+            ogiltiga={ogiltiga}
+            onNollade={() => setVisadeKvar(new Set())}
           />
         </FormKnappar>
 

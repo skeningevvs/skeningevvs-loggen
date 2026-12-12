@@ -785,6 +785,7 @@ export async function getPagaendeInventering(
           antal: rad?.antal ?? null,
           inkopsprisOre: kalla.inkopsprisOre,
           lagretsPrisOre: a.inkopsprisOre,
+          lagretsEnhet: a.enhet,
         };
       })
       .sort((a, b) => jamforBenamning(a.benamning, b.benamning)),
