@@ -14,3 +14,6 @@ coverage/
 
 # Testdatan är tabeller med en artikel/kund per rad – läsbarare oformaterad
 scripts/testdata.mjs
+
+# VS Codes egna inställningar, skrivs av editorn
+.vscode/
