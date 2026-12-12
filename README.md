@@ -15,6 +15,7 @@ The app was built privately for Skeninge VVS. The source code is public as part 
 - **Quotes**: price a job before it is ordered (materials, estimated hours and mileage, or a fixed price, with preliminary ROT deduction), print or download as PDF with its own quote number and validity date, and turn an accepted quote into a job
 - **Statistics**: revenue and ROT deduction per month and year (from issued invoices, by invoice date), unpaid and overdue amounts, jobs by status, hours worked, kilometres driven, and the biggest customers for a chosen year or month
 - **Ahlsell price list**: import Ahlsell's price files (calculation base + agreement file) under Settings; net prices are calculated the same way as Ahlsell's own calculator, and articles can be searched and added straight into a job
+- **Stock register**: materials kept in storage, with the price paid and today's price from the Ahlsell price list side by side
 - **Company details**: logo, contact info, invoice settings
 - **Image uploads** for job photos and company logo via UploadThing. Uploads are registered per company, and unsaved uploads are cleaned up daily by a Vercel cron job
 - **Login**: email + password, no email verification. Only one account can ever be registered.

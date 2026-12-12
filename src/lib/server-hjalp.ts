@@ -33,6 +33,16 @@ export const inloggatForetag = cache(async () => {
 /** Ett id från klienten: en icke-tom sträng av rimlig längd. */
 export const idSchema = z.string().min(1).max(100);
 
+/** Databasen sa nej för att värdet redan finns (unikt index). */
+export function arUnikhetsfel(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    err.code === "P2002"
+  );
+}
+
 /** Bara för skrivningar – en läsning får aldrig skapa företaget. */
 export async function getOrCreateCompany(userId: string) {
   const existing = await prisma.company.findFirst({
@@ -47,12 +57,7 @@ export async function getOrCreateCompany(userId: string) {
   } catch (err) {
     // Om ett samtidigt anrop redan hann skapa företaget (unikt ownerId),
     // hämta det istället för att låta krascha.
-    const isUniqueConstraintError =
-      typeof err === "object" &&
-      err !== null &&
-      "code" in err &&
-      err.code === "P2002";
-    if (isUniqueConstraintError) {
+    if (arUnikhetsfel(err)) {
       const company = await prisma.company.findFirst({
         where: { ownerId: userId },
       });

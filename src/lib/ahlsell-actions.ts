@@ -5,7 +5,11 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { auth } from "./auth";
 import { prisma } from "./prisma";
-import { AHLSELL_DELSTORLEK, ahlsellRadSchema } from "./ahlsell";
+import {
+  AHLSELL_DELSTORLEK,
+  ahlsellRadSchema,
+  hopskrivetArtikelnr,
+} from "./ahlsell";
 
 type Fel = { ok: false; error: string };
 
@@ -333,18 +337,35 @@ export async function sokAhlsellArtiklar(sokord: string): Promise<
   };
   if (!company.ahlsellImportId || ord.length === 0) return svar;
 
+  const nummer = hopskrivetArtikelnr(ord);
+
   try {
     svar.traffar = await prisma.ahlsellArtikel.findMany({
       where: {
         companyId: company.id,
         importId: company.ahlsellImportId,
-        // Varje sökord ska finnas i benämningen eller artikelnumret
-        AND: ord.map((o) => ({
-          OR: [
-            { benamning: { contains: o, mode: "insensitive" as const } },
-            { artikelnr: { startsWith: o, mode: "insensitive" as const } },
-          ],
-        })),
+        OR: [
+          // Varje sökord ska finnas i benämningen eller artikelnumret
+          {
+            AND: ord.map((o) => ({
+              OR: [
+                { benamning: { contains: o, mode: "insensitive" as const } },
+                { artikelnr: { startsWith: o, mode: "insensitive" as const } },
+              ],
+            })),
+          },
+          // … eller så är orden ett artikelnummer med mellanslag
+          ...(nummer
+            ? [
+                {
+                  artikelnr: {
+                    startsWith: nummer,
+                    mode: "insensitive" as const,
+                  },
+                },
+              ]
+            : []),
+        ],
       },
       orderBy: [{ lagerford: "desc" }, { benamning: "asc" }],
       take: 25,

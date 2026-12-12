@@ -133,6 +133,7 @@ model Company {
   offerter        Offert[]
   ahlsellArtiklar AhlsellArtikel[]
   uppladdningar   Uppladdning[]
+  lagerArtiklar   LagerArtikel[]
 
   @@map("company")
 }
@@ -414,6 +415,34 @@ model AhlsellArtikel {
 
   @@index([companyId, importId])
   @@map("ahlsell_artikel")
+}
+
+// Material som finns i förrådet, se lib/lager.ts. Artikelnumret är text och
+// ingen främmande nyckel till AhlsellArtikel – prislistans rader byts ut vid
+// varje import.
+model LagerArtikel {
+  id        String  @id @default(cuid())
+  companyId String
+  // null = eget material utan nummer. Aldrig "" – det unika indexet tillåter
+  // flera NULL men bara en tom sträng.
+  artikelnr String?
+  benamning String
+  // ST, M, KG … tomt = styck
+  enhet     String  @default("")
+
+  // Vad som betalades, exkl. moms. Ändras aldrig av en ny prislista – dagens
+  // pris läses ur AhlsellArtikel när sidan visas.
+  inkopsprisOre Int     @default(0)
+  aktiv         Boolean @default(true)
+
+  skapad    DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, artikelnr])
+  @@index([companyId, aktiv])
+  @@map("lager_artikel")
 }
 
 model Trip {

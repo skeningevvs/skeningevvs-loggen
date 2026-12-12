@@ -1,12 +1,12 @@
 import {
   LayoutDashboard,
-  Plus,
   FilePenLine,
   Users,
   Building2,
   Settings,
   ChartColumn,
   Receipt,
+  Package,
   type LucideIcon,
 } from "lucide-react";
 
@@ -32,15 +32,11 @@ export const navItems: NavItem[] = [
     label: "Mina jobb",
     mobileLabel: "Jobb",
     icon: LayoutDashboard,
-    isActive: (p) => p === "/mina-sidor" || p.startsWith("/mina-sidor/jobb"),
-    iMobilmeny: true,
-  },
-  {
-    href: "/mina-sidor/nytt-jobb",
-    label: "Nytt jobb",
-    mobileLabel: "Nytt jobb",
-    icon: Plus,
-    isActive: (p) => p.startsWith("/mina-sidor/nytt-jobb"),
+    // Nytt jobb nås med knappen på jobbsidan, som Ny kund i kundregistret
+    isActive: (p) =>
+      p === "/mina-sidor" ||
+      p.startsWith("/mina-sidor/jobb") ||
+      p.startsWith("/mina-sidor/nytt-jobb"),
     iMobilmeny: true,
   },
   {
@@ -66,6 +62,14 @@ export const navItems: NavItem[] = [
     icon: Receipt,
     isActive: (p) => p.startsWith("/mina-sidor/fakturor"),
     iMobilmeny: true,
+  },
+  {
+    href: "/mina-sidor/lager",
+    label: "Lager",
+    mobileLabel: "Lager",
+    icon: Package,
+    isActive: (p) => p.startsWith("/mina-sidor/lager"),
+    iMobilmeny: false,
   },
   {
     href: "/mina-sidor/statistik",

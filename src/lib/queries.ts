@@ -4,6 +4,7 @@ import type { Prisma } from "@prisma/client";
 import type { FakturaData } from "./faktura";
 import type { JobbFilter, JobbRaknare, JobbSortering } from "./jobb-filter";
 import { OFFERT_STATUSAR, type Offert, type OffertStatus } from "./job-schema";
+import { jamforBenamning, type LagerArtikel, type LagerListrad } from "./lager";
 import { prisma } from "./prisma";
 import { inloggatForetag } from "./server-hjalp";
 
@@ -607,4 +608,71 @@ export async function getRotIArPerKund(
     if (g.customerId && ore !== 0) perKund[g.customerId] = ore / 100;
   }
   return perKund;
+}
+
+// ------------------------------------------------------------
+// Lager
+// ------------------------------------------------------------
+
+function mapLagerArtikel(
+  a: Prisma.LagerArtikelGetPayload<object>,
+): LagerArtikel {
+  return {
+    id: a.id,
+    artikelnr: a.artikelnr ?? "",
+    benamning: a.benamning,
+    enhet: a.enhet,
+    inkopsprisOre: a.inkopsprisOre,
+    aktiv: a.aktiv,
+  };
+}
+
+/** Alla lagerartiklar, även inaktiva, med dagens pris ur Ahlsells prislista. */
+export async function getLagerArtiklar(): Promise<LagerListrad[]> {
+  const company = await inloggatForetag();
+  if (!company) return [];
+
+  const artiklar = await prisma.lagerArtikel.findMany({
+    where: { companyId: company.id },
+    orderBy: { id: "asc" },
+  });
+  artiklar.sort((a, b) => jamforBenamning(a.benamning, b.benamning));
+
+  // En fråga för hela listan, aldrig en per rad – prislistan är stor
+  const nummer = artiklar.flatMap((a) => a.artikelnr ?? []);
+  const prislista =
+    company.ahlsellImportId && nummer.length > 0
+      ? await prisma.ahlsellArtikel.findMany({
+          where: {
+            companyId: company.id,
+            importId: company.ahlsellImportId,
+            artikelnr: { in: nummer },
+            // 0 = pris på begäran
+            nettoprisOre: { gt: 0 },
+          },
+          select: { artikelnr: true, nettoprisOre: true, enhet: true },
+        })
+      : [];
+  const perNummer = new Map(prislista.map((p) => [p.artikelnr, p]));
+
+  return artiklar.map((a) => {
+    const idag = a.artikelnr ? perNummer.get(a.artikelnr) : undefined;
+    return {
+      ...mapLagerArtikel(a),
+      // Med prislistans egen enhet – lagrets kan vara ändrad för hand
+      dagensPris: idag ? { ore: idag.nettoprisOre, enhet: idag.enhet } : null,
+    };
+  });
+}
+
+export async function getLagerArtikel(
+  id: string,
+): Promise<LagerArtikel | null> {
+  const company = await inloggatForetag();
+  if (!company) return null;
+
+  const artikel = await prisma.lagerArtikel.findFirst({
+    where: { id, companyId: company.id },
+  });
+  return artikel && mapLagerArtikel(artikel);
 }

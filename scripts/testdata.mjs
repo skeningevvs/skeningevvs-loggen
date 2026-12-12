@@ -14,7 +14,9 @@
 // - omvänd byggmoms: Östgöta Bygg (med momsreg.nr) och Vadstena Tak & Plåt
 //   (utan – fakturan kan inte utfärdas),
 // - riktiga artiklar ur Ahlsells prislista (AHL nedan). En rad i Eriks
-//   badrum är köpt på Bauhaus, för att visa en annan återförsäljare.
+//   badrum är köpt på Bauhaus, för att visa en annan återförsäljare,
+// - lagret: artiklar med och utan artikelnummer, en inaktiv och två som köptes
+//   billigare än dagens pris.
 //
 // Personerna och företagen är påhittade:
 // - personnummer och org.nummer har med flit fel kontrollsiffra, så de kan
@@ -1248,6 +1250,38 @@ const offerter = [
 ];
 
 // ------------------------------------------------------------
+// Lager – material i förrådet. Dagens pris läser appen ur prislistan.
+// ------------------------------------------------------------
+
+/** En Ahlsell-artikel i lagret, inköpt för listpriset om inget annat anges. */
+function iLager(artikel, falt = {}) {
+  const { namn, artikelnr, enhet, inkopspris } = artikel();
+  return { benamning: namn, artikelnr, enhet, inkopsprisOre: kronorTillOre(inkopspris), ...falt };
+}
+
+const lager = [
+  // Köpta innan priset höjdes: 100,97 och 152,33 kr/m i dagens lista
+  iLager(AHL.kopparror15, { inkopsprisOre: 9450 }),
+  iLager(AHL.kopparror22, { inkopsprisOre: 14100 }),
+  iLager(AHL.pexRorIRor),
+  iLager(AHL.klamring15),
+  iLager(AHL.klamring22),
+  iLager(AHL.silikon),
+  // Eget material utan artikelnummer – har inget pris idag
+  { benamning: "Blandade skruvar och plugg", artikelnr: null, enhet: "", inkopsprisOre: 0 },
+  // Lagerhålls inte längre
+  iLager(AHL.kulventil28, { aktiv: false }),
+];
+
+/** Har användaren redan lagt in samma artikelnummer hoppas raden över. */
+function laggInLager(db, companyId) {
+  return db.lagerArtikel.createMany({
+    data: lager.map((a, i) => ({ ...a, id: PREFIX + "lager-" + (i + 1), companyId })),
+    skipDuplicates: true,
+  });
+}
+
+// ------------------------------------------------------------
 // Körning
 // ------------------------------------------------------------
 
@@ -1276,7 +1310,8 @@ async function taBortTestdata() {
   // Underrader (artiklar, resor, arbetspass …) följer med via onDelete: Cascade
   const j = await prisma.job.deleteMany({ where: { id: { startsWith: PREFIX } } });
   const k = await prisma.customer.deleteMany({ where: { id: { startsWith: PREFIX } } });
-  return { fakturor: f.count, offerter: o.count, jobb: j.count, kunder: k.count };
+  const l = await prisma.lagerArtikel.deleteMany({ where: { id: { startsWith: PREFIX } } });
+  return { fakturor: f.count, offerter: o.count, jobb: j.count, kunder: k.count, lager: l.count };
 }
 
 async function laggIn() {
@@ -1286,8 +1321,8 @@ async function laggIn() {
   }
 
   const borttaget = await taBortTestdata();
-  if (borttaget.jobb || borttaget.kunder || borttaget.fakturor || borttaget.offerter) {
-    console.log(`Tog bort gammal testdata: ${borttaget.kunder} kunder, ${borttaget.jobb} jobb, ${borttaget.offerter} offerter, ${borttaget.fakturor} fakturor.`);
+  if (borttaget.jobb || borttaget.kunder || borttaget.fakturor || borttaget.offerter || borttaget.lager) {
+    console.log(`Tog bort gammal testdata: ${borttaget.kunder} kunder, ${borttaget.jobb} jobb, ${borttaget.offerter} offerter, ${borttaget.fakturor} fakturor, ${borttaget.lager} lagerartiklar.`);
   }
 
   for (const k of kunder) {
@@ -1335,9 +1370,10 @@ async function laggIn() {
     });
   }
 
+  const lagerrader = await laggInLager(prisma, company.id);
   const fakturor = await utfardaTestfakturor(company);
 
-  console.log(`Klart: ${kunder.length} testkunder, ${jobb.length} testjobb, ${offerter.length} testofferter och ${fakturor.antal} testfakturor (nr ${fakturor.forsta}–${fakturor.sista}) i "${company.name}".`);
+  console.log(`Klart: ${kunder.length} testkunder, ${jobb.length} testjobb, ${offerter.length} testofferter, ${lagerrader.count} lagerartiklar och ${fakturor.antal} testfakturor (nr ${fakturor.forsta}–${fakturor.sista}) i "${company.name}".`);
   console.log(`\nROT på utfärdade fakturor i år (tak ${ROT_TAK_KR} kr per person):`);
   for (const [namn, kr] of Object.entries(fakturor.rotIAr)) {
     console.log(`  ${namn}: ${kr.toLocaleString("sv-SE")} kr`);
@@ -1477,7 +1513,7 @@ async function utfardaTestfakturor(company) {
 try {
   if (process.argv.includes("--ta-bort")) {
     const r = await taBortTestdata();
-    console.log(`Tog bort ${r.kunder} testkunder, ${r.jobb} testjobb, ${r.offerter} testofferter och ${r.fakturor} testfakturor.`);
+    console.log(`Tog bort ${r.kunder} testkunder, ${r.jobb} testjobb, ${r.offerter} testofferter, ${r.lager} lagerartiklar och ${r.fakturor} testfakturor.`);
     if (r.fakturor) {
       // Testfakturorna tog nummer ur den riktiga serien – säg vad den kan sättas tillbaka till
       const company = await prisma.company.findFirst();

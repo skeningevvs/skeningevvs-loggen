@@ -18,8 +18,8 @@ En vanlig Next.js-app (inte monorepo), npm som pakethanterare.
 
 ## Struktur
 
-- **`src/app/`** – routes. `logga-in/`, `registrera/`, `api/auth/` (better-auth), `api/uploadthing/`, `api/export/` (CSV med fakturor och kunder), `api/cron/stada-uppladdningar` (Vercel Cron), och det skyddade området `mina-sidor/` (jobb, offerter, kunder, fakturor, statistik, företag, inställningar, `jobb/[id]/skriv-ut` = fakturan för ett jobb, `fakturor/[id]/skriv-ut` = en sparad faktura eller kreditfaktura, `offerter/[id]/skriv-ut` = offert). Sidor som slutar på `/skriv-ut` visas utan meny.
-- **`src/components/minasidor/`** – UI med affärslogik. `sida.tsx` (`Sida`, `SidHuvud`, `TillbakaLank`, `InfoRuta`) ger alla sidor samma upplägg – använd den på nya sidor. `nav-items.ts` är menyns sidor (`iMobilmeny` = knapp i bottenmenyn, högst fem; övriga blir ikoner i toppraden på mobilen). `chip.tsx` – `Chip` (statusetiketter) och `filterChipKlass` (filterknappar); använd dem i stället för egna färgklasser. Appen har bara ljust läge – skriv inga `dark:`-klasser. Statusfärgerna är variabler i `globals.css` (`ok`, `info`, `varning`, `destructive`). `bild-visare.tsx` visar en bild förstorad. uppdelat på `jobb/`, `offert/`, `kunder/`, `faktura/`, `foretag/`, `oversikt/`, `statistik/`, `installningar/`. Delat mellan jobb- och offertformuläret: `formular.tsx` (kort, fält, `ToggleRow`, `SumRow`), `kund-valjare.tsx` och `prisrader.tsx` (artiklar och övriga kostnader – kräver `<FormProvider>`).
+- **`src/app/`** – routes. `logga-in/`, `registrera/`, `api/auth/` (better-auth), `api/uploadthing/`, `api/export/` (CSV med fakturor och kunder), `api/cron/stada-uppladdningar` (Vercel Cron), och det skyddade området `mina-sidor/` (jobb, offerter, kunder, fakturor, lager, statistik, företag, inställningar, `jobb/[id]/skriv-ut` = fakturan för ett jobb, `fakturor/[id]/skriv-ut` = en sparad faktura eller kreditfaktura, `offerter/[id]/skriv-ut` = offert). Sidor som slutar på `/skriv-ut` visas utan meny.
+- **`src/components/minasidor/`** – UI med affärslogik. `sida.tsx` (`Sida`, `SidHuvud`, `TillbakaLank`, `InfoRuta`) ger alla sidor samma upplägg – använd den på nya sidor. `nav-items.ts` är menyns sidor (`iMobilmeny` = knapp i bottenmenyn, högst fem; övriga blir ikoner i toppraden på mobilen). `chip.tsx` – `Chip` (statusetiketter) och `filterChipKlass` (filterknappar); använd dem i stället för egna färgklasser. Appen har bara ljust läge – skriv inga `dark:`-klasser. Statusfärgerna är variabler i `globals.css` (`ok`, `info`, `varning`, `destructive`). `bild-visare.tsx` visar en bild förstorad. uppdelat på `jobb/`, `offert/`, `kunder/`, `faktura/`, `lager/`, `foretag/`, `oversikt/`, `statistik/`, `installningar/`. Delat mellan jobb- och offertformuläret: `formular.tsx` (kort, fält, `ToggleRow`, `SumRow`), `kund-valjare.tsx` och `prisrader.tsx` (artiklar och övriga kostnader – kräver `<FormProvider>`).
 - **`src/components/ui/`** – shadcn/ui. Lägg till nya komponenter med `npx shadcn add <komponent>`, skriv dem inte för hand.
 - **`src/lib/`**
   - `job-schema.ts` – zod-scheman (kund, jobb, offert, företag), typer och **alla beräkningar** (`beräknaSummering`, `beräknaFaktura`, `offertPrisunderlag`, `radBelopp`, `avrundaTillOre`).
@@ -28,6 +28,7 @@ En vanlig Next.js-app (inte monorepo), npm som pakethanterare.
   - `job-actions.ts` – server actions (`"use server"`) för jobb, kunder, företag, konto, faktura (`utfardaFaktura`, `krediteraFaktura`) och bilder. Bara skrivningar, plus `laddaFlerJobb` ("Ladda fler" i jobblistan).
   - `anropa-action.ts` – `anropaAction`, som klienten alltid anropar server actions genom (fångar nätverksfel så att formuläret inte töms).
   - `jobb-filter.ts` – statusfiltren i jobblistan (delas av server och klient; filtrering, sök och räkning sker i databasen).
+  - `lager.ts` – zod-schema, typer och prisvisning för lagret. `lager-actions.ts` – server actions för lagret (skapa, ändra, inaktivera, ta bort).
   - `offert-actions.ts` – server actions för offerter, inklusive `skapaJobbFranOffert` ("Gör om till jobb").
   - `jobb-db.ts` – hur ett validerat jobb sparas (`nyttJobbTillDb` m.fl.). Delas av `createJob` och `skapaJobbFranOffert` så att ett jobb alltid sparas med samma fält.
   - `queries.ts` – läsningar för serverkomponenter (`import "server-only"`, inga endpoints). `GALLANDE_FAKTURA` är villkoret för ett jobbs gällande faktura.
@@ -37,7 +38,7 @@ En vanlig Next.js-app (inte monorepo), npm som pakethanterare.
   - `prisma.ts` – Prisma-klient med `@prisma/adapter-pg`.
   - `uploadthing.ts` / `uploadthing-client.ts` – filrouter (`jobbBilder`, `companyLogo`) och klient. Varje uppladdning registreras i tabellen `uppladdning` med företagets id.
 - **`src/proxy.ts`** – Next 16:s ersättare för middleware. Måste ligga i `src/`. Kollar bara att sessionscookien finns – den riktiga behörighetskontrollen görs alltid på servern.
-- **`prisma/schema.prisma`** – auth-tabeller (User/Session/Account/Verification) + Company, Customer, Job, jobbets underrader (Article, Trip, WorkSession, JobImage, OvrigKostnad), Faktura (sparade fakturor och kreditfakturor), Uppladdning (registrerade filer) och Offert med egna rader (OffertArtikel, OffertKostnad).
+- **`prisma/schema.prisma`** – auth-tabeller (User/Session/Account/Verification) + Company, Customer, Job, jobbets underrader (Article, Trip, WorkSession, JobImage, OvrigKostnad), Faktura (sparade fakturor och kreditfakturor), Uppladdning (registrerade filer), LagerArtikel (material i förrådet) och Offert med egna rader (OffertArtikel, OffertKostnad).
 - **`vercel.json`** – funktionsregion (`lhr1`, nära Neon i London) och cron för städning av uppladdningar.
 - **`next.config.ts`** – säkerhetsheaders (CSP m.fl.) och bildadresser. Bara den egna UploadThing-appen (`<app-id>.ufs.sh`, läses ur `UPLOADTHING_TOKEN`) är tillåten.
 - **Tester** (Vitest, `vitest.config.mts`) – `*.test.ts` bredvid filen de testar, t.ex. `src/lib/job-schema.test.ts` och `src/lib/faktura.test.ts`. Bara ren logik: ingen databas, inga komponenter. Förväntade belopp skrivs som handräknade siffror – räkna aldrig fram dem med samma formel som koden.
@@ -70,6 +71,11 @@ En vanlig Next.js-app (inte monorepo), npm som pakethanterare.
   - Beloppen räknas med `beräknaFaktura(offertPrisunderlag(offert))` – samma formel som fakturan, ingen egen. Beräknad arbetstid och körsträcka blir varsin rad.
   - En offert kan ändras fritt (inget bokföringsunderlag). Raderna byts ut i sin helhet när den sparas; `ordning` håller ordningen.
   - "Gör om till jobb" (`skapaJobbFranOffert`) låser offerten med `FOR UPDATE`, så att två klick inte ger två jobb. Den beräknade tiden blir **inte** loggad tid på jobbet – bara en anteckning.
+- **Lager:**
+  - Inköpspriset i `lager_artikel` är vad som betalades (ören) och ändras aldrig av en ny prislista. Dagens pris läses ur prislistan när sidan visas och sparas inte. Lagervärdet till bokslutet räknas på inköpspriset.
+  - Artikelnumret sparas utan mellanslag och med stora bokstäver, som i prislistan (`lagerArtikelTillDb`). Tomt sparas som `null`, aldrig `""` (unikt index på `[companyId, artikelnr]`). Ingen främmande nyckel till `AhlsellArtikel` – raderna byts ut vid varje import.
+  - Lagret påverkar aldrig fakturabelopp, `beräknaFaktura` eller sparade fakturor.
+  - Inget löpande saldo: firman inventerar en gång om året (kommer i #53). En sparad inventering är en ögonblicksbild med datum, räknat antal och dåvarande inköpspris, och en artikel som ingår i en får bara inaktiveras, inte tas bort.
 - **Server actions** (`"use server"`) ska alltid:
   1. kräva inloggning (`requireCompany` / `requireExistingCompany` / `requireSession`),
   2. validera indata med zod **på servern** – klientens validering räknas inte,

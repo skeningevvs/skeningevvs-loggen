@@ -72,6 +72,16 @@ export function artikelnyckel(artikelnr: string): string {
     .toUpperCase();
 }
 
+/**
+ * Sökorden som ett artikelnummer, när numret skrivits med mellanslag
+ * ("175 21 05"). Annars null. Minst fem tecken, så att mått som "15 22"
+ * inte tolkas som ett nummer.
+ */
+export function hopskrivetArtikelnr(ord: string[]): string | null {
+  const nummer = ord.join("");
+  return ord.length > 1 && /^\d{5,}[a-z]?$/i.test(nummer) ? nummer : null;
+}
+
 // ------------------------------------------------------------
 // Beräkningsgrund
 // ------------------------------------------------------------
