@@ -764,7 +764,14 @@ export async function deleteAccount(): Promise<{
   const keys = hamtat.data?.uppladdningar.map((u) => u.key) ?? [];
 
   const borttaget = await medFelhantering(felmeddelande, () =>
-    prisma.user.delete({ where: { id: userId } }),
+    prisma.$transaction([
+      // Inventeringarna först. Annars tar databasen bort lagrets artiklar
+      // medan raderna i inventeringarna pekar på dem, och säger nej.
+      prisma.inventering.deleteMany({
+        where: { company: { ownerId: userId } },
+      }),
+      prisma.user.delete({ where: { id: userId } }),
+    ]),
   );
   if (!borttaget.ok) return borttaget;
 

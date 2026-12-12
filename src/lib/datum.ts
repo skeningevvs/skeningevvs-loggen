@@ -12,12 +12,17 @@ export function idag(): string {
  * `idag()` skulle där ge gårdagens datum mellan midnatt och kl. 01/02.
  */
 export function idagISverige(): string {
+  return datumISverige(new Date());
+}
+
+/** En tidpunkt → datumet i Sverige som `YYYY-MM-DD`. */
+export function datumISverige(tidpunkt: Date): string {
   const delar = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Stockholm",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date());
+  }).formatToParts(tidpunkt);
   const del = (typ: string) => delar.find((d) => d.type === typ)?.value;
   return `${del("year")}-${del("month")}-${del("day")}`;
 }

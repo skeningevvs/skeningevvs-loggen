@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -82,6 +83,10 @@ export default function DeleteAccountButton() {
               <a href="/mina-sidor/fakturor" className="underline">
                 Fakturor
               </a>
+              . Inventeringarna hör också till bokföringen och laddas ner under{" "}
+              <Link href="/mina-sidor/lager/inventering" className="underline">
+                Inventering
+              </Link>
               .
             </span>
             <span className="block pt-1">

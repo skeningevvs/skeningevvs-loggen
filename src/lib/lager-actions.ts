@@ -7,40 +7,20 @@ import {
   lagerArtikelTillDb,
   type LagerArtikelInput,
 } from "./lager";
+import { sparaArtikel } from "./lager-db";
 import { prisma } from "./prisma";
 import {
-  arUnikhetsfel,
   forstaFel,
   idSchema,
   medFelhantering,
   requireCompany,
   requireExistingCompany,
-  type Fel,
 } from "./server-hjalp";
 
 // Skrivningar för lagret. Varje export blir en anropbar endpoint –
 // läsningarna ligger i queries.ts.
 
 const SPARFEL = "Kunde inte spara artikeln. Försök igen.";
-const DUBBLETT =
-  "Artikelnumret finns redan i lagret. Ligger artikeln bland de inaktiva kan du aktivera den igen.";
-
-/** Som medFelhantering, men med ett eget meddelande om numret redan finns. */
-async function sparaArtikel<T>(
-  fn: () => Promise<T>,
-): Promise<{ ok: true; data: T } | Fel> {
-  const sparat = await medFelhantering(SPARFEL, async () => {
-    try {
-      return { dubblett: false as const, varde: await fn() };
-    } catch (err) {
-      if (arUnikhetsfel(err)) return { dubblett: true as const };
-      throw err;
-    }
-  });
-  if (!sparat.ok) return sparat;
-  if (sparat.data.dubblett) return { ok: false, error: DUBBLETT };
-  return { ok: true, data: sparat.data.varde };
-}
 
 export async function createLagerArtikel(input: LagerArtikelInput) {
   const ctx = await requireCompany();
@@ -51,7 +31,7 @@ export async function createLagerArtikel(input: LagerArtikelInput) {
   if (!parsed.success)
     return { ok: false as const, error: forstaFel(parsed.error) };
 
-  const sparat = await sparaArtikel(() =>
+  const sparat = await sparaArtikel(SPARFEL, () =>
     prisma.lagerArtikel.create({
       data: { ...lagerArtikelTillDb(parsed.data), companyId: company.id },
       select: { id: true },
@@ -77,7 +57,7 @@ export async function updateLagerArtikel(id: string, input: LagerArtikelInput) {
     return { ok: false as const, error: forstaFel(parsed.error) };
 
   // updateMany med companyId: ändrar bara en artikel som tillhör företaget
-  const sparat = await sparaArtikel(() =>
+  const sparat = await sparaArtikel(SPARFEL, () =>
     prisma.lagerArtikel.updateMany({
       where: { id: artikelId.data, companyId: company.id },
       data: lagerArtikelTillDb(parsed.data),
@@ -93,7 +73,12 @@ export async function updateLagerArtikel(id: string, input: LagerArtikelInput) {
 }
 
 /**
- * Tar bort en artikel. Inget revalidatePath: det skulle rita om sidan som
+ * Tar bort en artikel. Ingår den i en avslutad inventering kan den bara
+ * inaktiveras – lagervärdet till bokslutet måste gå att följa. Är den räknad i
+ * en inventering som pågår tas räkningen bort med den, annars går en artikel
+ * som lagts in fel inte att bli av med.
+ *
+ * Inget revalidatePath: det skulle rita om sidan som
  * visas, och den tillhör artikeln som just försvann. Klienten byter sida.
  */
 export async function deleteLagerArtikel(id: string) {
@@ -108,11 +93,30 @@ export async function deleteLagerArtikel(id: string) {
   const borttagen = await medFelhantering(
     "Kunde inte ta bort artikeln. Försök igen.",
     () =>
-      prisma.lagerArtikel.deleteMany({
-        where: { id: artikelId.data, companyId: company.id },
+      prisma.$transaction(async (tx) => {
+        // Samma lås som i inventering-actions.ts, så att inventeringen inte
+        // hinner avslutas mellan kontrollen och borttagningen
+        await tx.$queryRaw`
+          SELECT id FROM inventering
+          WHERE "companyId" = ${company.id} AND avslutad IS NULL
+          FOR UPDATE
+        `;
+        const artikel = { id: artikelId.data, companyId: company.id };
+        const inventerad = await tx.inventeringRad.count({
+          where: { artikel, inventering: { avslutad: { not: null } } },
+        });
+        if (inventerad > 0) return { inventerad: true, count: 0 };
+        await tx.inventeringRad.deleteMany({ where: { artikel } });
+        const { count } = await tx.lagerArtikel.deleteMany({ where: artikel });
+        return { inventerad: false, count };
       }),
   );
   if (!borttagen.ok) return borttagen;
+  if (borttagen.data.inventerad)
+    return {
+      ok: false as const,
+      error: "Artikeln ingår i en inventering och kan bara inaktiveras.",
+    };
   if (borttagen.data.count === 0)
     return { ok: false as const, error: "Artikeln hittades inte" };
 

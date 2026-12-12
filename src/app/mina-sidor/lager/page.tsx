@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { ClipboardList, Plus } from "lucide-react";
 import { getLagerArtiklar } from "@/lib/queries";
 import { getSession } from "@/lib/server-hjalp";
 import { Button } from "@/components/ui/button";
@@ -31,12 +31,20 @@ async function LagerInnehall() {
         titel="Lager"
         beskrivning="Material i förrådet. Alla priser är exkl. moms."
         atgard={
-          <Button asChild>
-            <Link href="/mina-sidor/lager/ny">
-              <Plus className="h-4 w-4" />
-              Ny artikel
-            </Link>
-          </Button>
+          <>
+            <Button variant="outline" asChild>
+              <Link href="/mina-sidor/lager/inventering">
+                <ClipboardList className="h-4 w-4" />
+                Inventering
+              </Link>
+            </Button>
+            <Button asChild>
+              <Link href="/mina-sidor/lager/ny">
+                <Plus className="h-4 w-4" />
+                Ny artikel
+              </Link>
+            </Button>
+          </>
         }
       />
 

@@ -2,9 +2,17 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 import type { FakturaData } from "./faktura";
+import {
+  lagervarde,
+  rattningAv,
+  type AvslutadInventering,
+  type PagaendeInventering,
+} from "./inventering";
 import type { JobbFilter, JobbRaknare, JobbSortering } from "./jobb-filter";
 import { OFFERT_STATUSAR, type Offert, type OffertStatus } from "./job-schema";
 import { jamforBenamning, type LagerArtikel, type LagerListrad } from "./lager";
+import { datumISverige } from "./datum";
+import { oraknade, skaRaknas } from "./lager-db";
 import { prisma } from "./prisma";
 import { inloggatForetag } from "./server-hjalp";
 
@@ -675,4 +683,149 @@ export async function getLagerArtikel(
     where: { id, companyId: company.id },
   });
   return artikel && mapLagerArtikel(artikel);
+}
+
+// ------------------------------------------------------------
+// Inventering
+// ------------------------------------------------------------
+
+const datumText = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Inventeringen som pågår, om det finns någon, och de som är avslutade. */
+export async function getInventeringar() {
+  const company = await inloggatForetag();
+  if (!company) return { pagaende: null, avslutade: [] };
+
+  const alla = await prisma.inventering.findMany({
+    where: { companyId: company.id },
+    orderBy: [{ datum: "desc" }, { skapad: "desc" }, { id: "desc" }],
+    include: {
+      rader: { select: { antal: true, inkopsprisOre: true } },
+      rattadAv: { select: { avslutad: true } },
+    },
+  });
+
+  const pagar = alla.find((i) => !i.avslutad);
+  const kvar = pagar
+    ? await prisma.lagerArtikel.count({ where: oraknade(pagar) })
+    : 0;
+
+  return {
+    pagaende: pagar
+      ? {
+          id: pagar.id,
+          datum: datumText(pagar.datum),
+          arRattning: pagar.rattarId != null,
+          raknade: pagar.rader.length,
+          totalt: pagar.rader.length + kvar,
+        }
+      : null,
+    avslutade: alla.flatMap((i) =>
+      i.avslutad
+        ? [
+            {
+              id: i.id,
+              datum: datumText(i.datum),
+              avslutad: datumISverige(i.avslutad),
+              antalRader: i.rader.length,
+              vardeOre: lagervarde(i.rader).anskaffningOre,
+              // En rättning ersätter först när den är avslutad
+              ersatt: i.rattadAv?.avslutad != null,
+            },
+          ]
+        : [],
+    ),
+  };
+}
+
+/** En pågående inventering: allt som ska räknas, och det som redan är räknat. */
+export async function getPagaendeInventering(
+  id: string,
+): Promise<PagaendeInventering | null> {
+  const company = await inloggatForetag();
+  if (!company) return null;
+
+  const inventering = await prisma.inventering.findFirst({
+    where: { id, companyId: company.id, avslutad: null },
+    include: { rattar: { select: { datum: true } } },
+  });
+  if (!inventering) return null;
+
+  const { rattarId } = inventering;
+  const artiklar = await prisma.lagerArtikel.findMany({
+    where: {
+      companyId: company.id,
+      // Det som ska räknas, och det som är räknat även om det inaktiverats
+      OR: [skaRaknas(inventering), { rader: { some: { inventeringId: id } } }],
+    },
+    include: {
+      rader: {
+        where: { inventeringId: { in: rattarId ? [id, rattarId] : [id] } },
+      },
+    },
+    orderBy: { id: "asc" },
+  });
+
+  return {
+    id: inventering.id,
+    datum: datumText(inventering.datum),
+    rattarDatum: inventering.rattar && datumText(inventering.rattar.datum),
+    artiklar: artiklar
+      .map((a) => {
+        const rad = a.rader.find((r) => r.inventeringId === id);
+        // I en rättning gäller radens uppgifter, och är fältet tömt de i den
+        // gamla inventeringen. Annars lagrets, som också kopieras till raden
+        // när inventeringen avslutas.
+        const kalla = (rattarId && (rad ?? a.rader.at(0))) || a;
+        return {
+          artikelId: a.id,
+          benamning: kalla.benamning,
+          artikelnr: kalla.artikelnr ?? "",
+          enhet: kalla.enhet,
+          antal: rad?.antal ?? null,
+          inkopsprisOre: kalla.inkopsprisOre,
+          lagretsPrisOre: a.inkopsprisOre,
+        };
+      })
+      .sort((a, b) => jamforBenamning(a.benamning, b.benamning)),
+  };
+}
+
+/** En avslutad inventering, precis som den sparades. */
+export async function getAvslutadInventering(
+  id: string,
+): Promise<AvslutadInventering | null> {
+  const company = await inloggatForetag();
+  if (!company) return null;
+
+  const i = await prisma.inventering.findFirst({
+    where: { id, companyId: company.id, avslutad: { not: null } },
+    include: {
+      rader: { orderBy: { id: "asc" } },
+    },
+  });
+  if (!i?.avslutad) return null;
+
+  const rattningar = await prisma.inventering.findMany({
+    where: { companyId: company.id, rattarId: { not: null } },
+    select: { id: true, rattarId: true, avslutad: true },
+  });
+
+  return {
+    id: i.id,
+    datum: datumText(i.datum),
+    avslutad: datumISverige(i.avslutad),
+    arRattning: i.rattarId != null,
+    rattning: rattningAv(i.id, rattningar),
+    rader: i.rader
+      .map((r) => ({
+        id: r.id,
+        benamning: r.benamning,
+        artikelnr: r.artikelnr ?? "",
+        enhet: r.enhet,
+        antal: r.antal,
+        inkopsprisOre: r.inkopsprisOre,
+      }))
+      .sort((a, b) => jamforBenamning(a.benamning, b.benamning)),
+  };
 }

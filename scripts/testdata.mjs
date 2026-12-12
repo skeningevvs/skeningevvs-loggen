@@ -1281,6 +1281,83 @@ function laggInLager(db, companyId) {
   });
 }
 
+// Förra årets inventering, i samma ordning som `lager`. Lagervärde med
+// kopparrören för hand: 48 × 94,50 = 4 536,00 och 12,5 × 141,00 = 1 762,50 kr.
+const inventeradeAntal = [48, 12.5, 100, 24, 10, 6, 10, 2];
+
+/** En avslutad inventering. Artiklar som hoppades över i lagret får ingen rad. */
+async function laggInInventering(db, companyId) {
+  const id = PREFIX + "inventering-1";
+  // Finns kvar om en rättning av den också har riktiga artiklar
+  if (await db.inventering.findUnique({ where: { id } })) return;
+  const finns = await db.lagerArtikel.findMany({
+    where: { id: { startsWith: PREFIX } },
+  });
+  const perId = new Map(finns.map((a) => [a.id, a]));
+  const rader = inventeradeAntal.flatMap((antal, i) => {
+    const a = perId.get(PREFIX + "lager-" + (i + 1));
+    if (!a) return [];
+    const { id, benamning, artikelnr, enhet, inkopsprisOre } = a;
+    return [{ artikelId: id, antal, benamning, artikelnr, enhet, inkopsprisOre }];
+  });
+  return db.inventering.create({
+    data: {
+      id,
+      companyId,
+      datum: new Date("2025-12-31"),
+      skapad: new Date("2025-12-30T08:00:00Z"),
+      avslutad: new Date("2025-12-30T14:00:00Z"),
+      rader: { create: rader },
+    },
+  });
+}
+
+/**
+ * Tar bort testartiklarna ur inventeringarna, och inventeringar som bara
+ * innehöll dem (även sådana som gjorts i appen). Görs före artiklarna – en
+ * artikel som ingår i en inventering går inte att ta bort.
+ *
+ * En avslutad inventering som också har riktiga artiklar rörs inte: den är
+ * underlag till bokslutet. Inte heller de som den rättar, eller en rättning av
+ * den som pågår. Testartiklarna i dem blir kvar som inaktiva.
+ */
+async function taBortInventeringar() {
+  const arTest = (r) => r.artikelId.startsWith(PREFIX);
+  const alla = await prisma.inventering.findMany({
+    select: { id: true, datum: true, avslutad: true, rattarId: true, rader: { select: { artikelId: true } } },
+  });
+  const perId = new Map(alla.map((i) => [i.id, i]));
+  const bokslut = alla.filter((i) => i.avslutad && i.rader.some(arTest) && !i.rader.every(arTest));
+
+  const orord = new Set();
+  for (const b of bokslut) for (let i = b; i; i = perId.get(i.rattarId)) orord.add(i.id);
+  for (const i of alla) if (!i.avslutad && orord.has(i.rattarId)) orord.add(i.id);
+
+  const ovriga = alla.filter((i) => !orord.has(i.id));
+  await prisma.inventeringRad.deleteMany({
+    where: { artikelId: { startsWith: PREFIX }, inventeringId: { in: ovriga.map((i) => i.id) } },
+  });
+  const ids = ovriga
+    .filter((i) => i.id.startsWith(PREFIX) || (i.rader.length > 0 && i.rader.every(arTest)))
+    .map((i) => i.id);
+  // En rättning som pågår och har egna rader blir kvar, men pekar inte längre på den
+  await prisma.inventering.updateMany({
+    where: { rattarId: { in: ids }, avslutad: null },
+    data: { rattarId: null },
+  });
+  const { count } = await prisma.inventering.deleteMany({ where: { id: { in: ids } } });
+
+  if (bokslut.length) {
+    const kvar = await prisma.lagerArtikel.updateMany({
+      where: { id: { startsWith: PREFIX }, rader: { some: {} } },
+      data: { aktiv: false },
+    });
+    const dagar = bokslut.map((i) => i.datum.toISOString().slice(0, 10)).join(", ");
+    console.warn(`OBS: ${kvar.count} testartiklar ingår i en avslutad inventering med riktiga artiklar (balansdag ${dagar}). De är kvar som inaktiva. Rätta inventeringen i appen och sätt dem till 0.`);
+  }
+  return count;
+}
+
 // ------------------------------------------------------------
 // Körning
 // ------------------------------------------------------------
@@ -1310,8 +1387,9 @@ async function taBortTestdata() {
   // Underrader (artiklar, resor, arbetspass …) följer med via onDelete: Cascade
   const j = await prisma.job.deleteMany({ where: { id: { startsWith: PREFIX } } });
   const k = await prisma.customer.deleteMany({ where: { id: { startsWith: PREFIX } } });
-  const l = await prisma.lagerArtikel.deleteMany({ where: { id: { startsWith: PREFIX } } });
-  return { fakturor: f.count, offerter: o.count, jobb: j.count, kunder: k.count, lager: l.count };
+  const i = await taBortInventeringar();
+  const l = await prisma.lagerArtikel.deleteMany({ where: { id: { startsWith: PREFIX }, rader: { none: {} } } });
+  return { fakturor: f.count, offerter: o.count, jobb: j.count, kunder: k.count, lager: l.count, inventeringar: i };
 }
 
 async function laggIn() {
@@ -1371,9 +1449,10 @@ async function laggIn() {
   }
 
   const lagerrader = await laggInLager(prisma, company.id);
+  await laggInInventering(prisma, company.id);
   const fakturor = await utfardaTestfakturor(company);
 
-  console.log(`Klart: ${kunder.length} testkunder, ${jobb.length} testjobb, ${offerter.length} testofferter, ${lagerrader.count} lagerartiklar och ${fakturor.antal} testfakturor (nr ${fakturor.forsta}–${fakturor.sista}) i "${company.name}".`);
+  console.log(`Klart: ${kunder.length} testkunder, ${jobb.length} testjobb, ${offerter.length} testofferter, ${lagerrader.count} lagerartiklar, 1 inventering och ${fakturor.antal} testfakturor (nr ${fakturor.forsta}–${fakturor.sista}) i "${company.name}".`);
   console.log(`\nROT på utfärdade fakturor i år (tak ${ROT_TAK_KR} kr per person):`);
   for (const [namn, kr] of Object.entries(fakturor.rotIAr)) {
     console.log(`  ${namn}: ${kr.toLocaleString("sv-SE")} kr`);
@@ -1513,7 +1592,7 @@ async function utfardaTestfakturor(company) {
 try {
   if (process.argv.includes("--ta-bort")) {
     const r = await taBortTestdata();
-    console.log(`Tog bort ${r.kunder} testkunder, ${r.jobb} testjobb, ${r.offerter} testofferter, ${r.lager} lagerartiklar och ${r.fakturor} testfakturor.`);
+    console.log(`Tog bort ${r.kunder} testkunder, ${r.jobb} testjobb, ${r.offerter} testofferter, ${r.lager} lagerartiklar, ${r.inventeringar} inventeringar och ${r.fakturor} testfakturor.`);
     if (r.fakturor) {
       // Testfakturorna tog nummer ur den riktiga serien – säg vad den kan sättas tillbaka till
       const company = await prisma.company.findFirst();

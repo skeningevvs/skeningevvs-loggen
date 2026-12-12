@@ -38,8 +38,9 @@ export default function TaBortKnapp({
       }
       toast.success("Artikeln är borttagen");
       // replace, så att Tillbaka inte leder till en artikel som inte finns
+      // Ingen refresh() efteråt: då fullföljs aldrig sidbytet. Sidan hämtas
+      // ändå på nytt när man kommer till den.
       router.replace("/mina-sidor/lager");
-      router.refresh();
     });
   }
 

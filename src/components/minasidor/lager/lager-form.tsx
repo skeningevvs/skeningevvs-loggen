@@ -1,21 +1,26 @@
 "use client";
 
-import { useRef, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { z } from "zod";
 import { toast } from "sonner";
-import { Hash, Package, Receipt, Ruler, Tag } from "lucide-react";
+import {
+  ClipboardList,
+  Hash,
+  Package,
+  Receipt,
+  Ruler,
+  Tag,
+} from "lucide-react";
 
 import { anropaAction } from "@/lib/anropa-action";
 import { createLagerArtikel, updateLagerArtikel } from "@/lib/lager-actions";
-import {
-  lagerArtikelSchema,
-  type LagerArtikel,
-  type LagerArtikelInput,
-} from "@/lib/lager";
+import { antalSchema } from "@/lib/inventering";
+import { raknaNyArtikel } from "@/lib/inventering-actions";
+import { lagerArtikelSchema, type LagerArtikel } from "@/lib/lager";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -23,16 +28,41 @@ import {
   Field,
   FormKnappar,
   FormSection,
+  tomtBlirFel,
   tomtBlirInget,
   useScrollaTillForstaFel,
 } from "@/components/minasidor/formular";
 import AhlsellSok from "@/components/minasidor/jobb/ahlsell-sok";
 
-type FormInput = z.input<typeof lagerArtikelSchema>;
+// Antalet finns bara när en ny artikel läggs till under en inventering. Då är
+// fältet registrerat och måste fyllas i, annars saknas det helt.
+const formSchema = lagerArtikelSchema.extend({ antal: antalSchema.optional() });
+type FormInput = z.input<typeof formSchema>;
+type FormData = z.output<typeof formSchema>;
 
-/** Ny artikel, eller redigering om `artikel` skickas med. */
-export default function LagerForm({ artikel }: { artikel?: LagerArtikel }) {
+type Props = { artikel?: LagerArtikel; inventeringId?: string };
+
+/**
+ * Ny artikel, eller redigering om `artikel` skickas med. Med `inventeringId`
+ * räknas en ny artikel direkt, och man kommer tillbaka till inventeringen.
+ */
+export default function LagerForm(props: Props) {
+  // "Spara och nästa" ger ett helt nytt formulär. Med reset() trodde det att
+  // något var osparat, och Ahlsell-sökningen blev kvar.
+  const [nr, setNr] = useState(0);
+  return <Formular key={nr} {...props} onNasta={() => setNr(nr + 1)} />;
+}
+
+function Formular({
+  artikel,
+  inventeringId,
+  onNasta,
+}: Props & { onNasta: () => void }) {
   const router = useRouter();
+  const tillbaka = inventeringId
+    ? `/mina-sidor/lager/inventering/${encodeURIComponent(inventeringId)}`
+    : "/mina-sidor/lager";
+  const raknas = inventeringId && !artikel;
   const [isPending, startTransition] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -41,8 +71,8 @@ export default function LagerForm({ artikel }: { artikel?: LagerArtikel }) {
     handleSubmit,
     setValue,
     formState: { errors, isDirty, submitCount },
-  } = useForm<FormInput, unknown, LagerArtikelInput>({
-    resolver: zodResolver(lagerArtikelSchema),
+  } = useForm<FormInput, unknown, FormData>({
+    resolver: zodResolver(formSchema),
     defaultValues: {
       benamning: artikel?.benamning ?? "",
       artikelnr: artikel?.artikelnr ?? "",
@@ -52,8 +82,21 @@ export default function LagerForm({ artikel }: { artikel?: LagerArtikel }) {
   });
   useScrollaTillForstaFel(formRef, submitCount);
 
-  function onSubmit(data: LagerArtikelInput) {
+  function onSubmit({ antal, ...data }: FormData) {
     startTransition(async () => {
+      if (raknas) {
+        const raknad = await anropaAction(() =>
+          raknaNyArtikel(inventeringId, data, antal ?? NaN),
+        );
+        if (!raknad.ok) {
+          toast.error(raknad.error);
+          return;
+        }
+        toast.success(`${data.benamning} är sparad och räknad`);
+        onNasta();
+        window.scrollTo({ top: 0 });
+        return;
+      }
       const result = await anropaAction(() =>
         artikel
           ? updateLagerArtikel(artikel.id, data)
@@ -64,7 +107,7 @@ export default function LagerForm({ artikel }: { artikel?: LagerArtikel }) {
         return;
       }
       toast.success(artikel ? "Artikeln är uppdaterad" : "Artikeln är sparad");
-      router.push("/mina-sidor/lager");
+      router.push(tillbaka);
     });
   }
 
@@ -162,24 +205,43 @@ export default function LagerForm({ artikel }: { artikel?: LagerArtikel }) {
               Vad du betalade. Ändras inte när en ny prislista läses in.
             </p>
           </Field>
+          {raknas && (
+            <Field
+              label="Räknat antal *"
+              htmlFor="antal"
+              icon={<ClipboardList className="h-3.5 w-3.5" />}
+              error={errors.antal?.message}
+            >
+              <Input
+                id="antal"
+                {...decimalFalt}
+                {...register("antal", tomtBlirFel)}
+                placeholder="T.ex. 12 eller 7,5"
+              />
+            </Field>
+          )}
         </div>
       </FormSection>
 
       <FormKnappar>
         <Button variant="outline" size="lg" asChild>
           <Link
-            href="/mina-sidor/lager"
+            href={tillbaka}
             onClick={(e) => {
               if (isDirty && !window.confirm("Vill du lämna utan att spara?")) {
                 e.preventDefault();
               }
             }}
           >
-            Avbryt
+            {raknas ? "Tillbaka" : "Avbryt"}
           </Link>
         </Button>
         <Button type="submit" size="lg" disabled={isPending}>
-          {isPending ? "Sparar..." : "Spara artikel"}
+          {isPending
+            ? "Sparar..."
+            : raknas
+              ? "Spara och nästa"
+              : "Spara artikel"}
         </Button>
       </FormKnappar>
     </form>

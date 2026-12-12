@@ -134,6 +134,7 @@ model Company {
   ahlsellArtiklar AhlsellArtikel[]
   uppladdningar   Uppladdning[]
   lagerArtiklar   LagerArtikel[]
+  inventeringar   Inventering[]
 
   @@map("company")
 }
@@ -438,11 +439,60 @@ model LagerArtikel {
   skapad    DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  rader   InventeringRad[]
 
   @@unique([companyId, artikelnr])
   @@index([companyId, aktiv])
   @@map("lager_artikel")
+}
+
+// Årsinventeringen till bokslutet, se lib/inventering.ts. Avslutad ändras den
+// aldrig – är den fel görs en ny som rättar den (rattarId), och båda finns kvar.
+model Inventering {
+  id        String    @id @default(cuid())
+  companyId String
+  // Balansdagen som lagervärdet gäller, inte dagen man räknade
+  datum     DateTime  @db.Date
+  skapad    DateTime  @default(now())
+  // null = pågår
+  avslutad  DateTime?
+  // Satt på en rättning: inventeringen som ersätts. Unikt – en inventering
+  // kan bara rättas en gång, sedan rättas rättningen.
+  rattarId  String?   @unique
+
+  company  Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  rader    InventeringRad[]
+  rattar   Inventering?     @relation("Rattning", fields: [rattarId], references: [id], onDelete: NoAction)
+  rattadAv Inventering?     @relation("Rattning")
+
+  @@index([companyId, datum])
+  @@map("inventering")
+}
+
+// Finns raden är artikeln räknad, även om antalet är 0. Saknas den är den
+// inte räknad än. Artikelns uppgifter är kopior, så att en avslutad
+// inventering inte ändras när lagret gör det.
+model InventeringRad {
+  id            String @id @default(cuid())
+  inventeringId String
+  artikelId     String
+
+  // Decimaltal – rör räknas i meter
+  antal         Float
+  benamning     String
+  artikelnr     String?
+  enhet         String  @default("")
+  inkopsprisOre Int
+
+  inventering Inventering  @relation(fields: [inventeringId], references: [id], onDelete: Cascade)
+  // En artikel som ingår i en inventering får inte försvinna. Därför tar
+  // deleteAccount bort inventeringarna före företaget.
+  artikel     LagerArtikel @relation(fields: [artikelId], references: [id], onDelete: NoAction)
+
+  @@unique([inventeringId, artikelId])
+  @@index([artikelId])
+  @@map("inventering_rad")
 }
 
 model Trip {
